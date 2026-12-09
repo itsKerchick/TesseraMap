@@ -1,7 +1,6 @@
-"""TesseraMap - VPS Web Server & Reverse Gateway
-Hosted on VPS (Germany / Cloud) 24/7.
-Serves the web client and proxies ML inference tasks to the Home PC worker over an outbound WebSocket tunnel.
-No PyTorch/CUDA required on VPS!
+"""TesseraMap - Web Gateway & Reverse Tunnel Server
+Serves the web client and proxies ML inference tasks to a remote GPU worker over an outbound WebSocket tunnel.
+No PyTorch/CUDA required on the gateway server!
 """
 from __future__ import annotations
 
@@ -35,10 +34,10 @@ FAVICON_PNG = ROOT / "favicon.png"
 FAVICON_SVG = ROOT / "favicon.svg"
 
 # Shared secret token for worker authentication
-WORKER_SECRET = os.getenv("WORKER_SECRET", "tessera-secret-2026")
+WORKER_SECRET = os.getenv("WORKER_SECRET", "change-me-secret")
 MIN_SCAN_ZOOM = 16
 
-VPS_START_TIME = time.time()
+GATEWAY_START_TIME = time.time()
 ACTIVE_CLIENTS: dict[str, float] = {}
 GEO_CACHE: dict[tuple, str] = {}
 
@@ -49,13 +48,13 @@ MAPTILER_CLIENT = httpx.AsyncClient(
     headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) TesseraMap/2.0"},
 )
 
-# Active home worker connection and pending request registry
+# Active ML worker connection and pending request registry
 ACTIVE_WORKER: WebSocket | None = None
 ACTIVE_WORKER_INFO: dict = {}
 PENDING_TASKS: dict[str, asyncio.Future] = {}
 WORKER_LOCK = asyncio.Lock()
 
-app = FastAPI(title="TesseraMap VPS Gateway")
+app = FastAPI(title="TesseraMap Gateway")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -64,7 +63,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-LOG = logging.getLogger("tesseramap.vps")
+LOG = logging.getLogger("tesseramap.gateway")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
 
@@ -111,13 +110,13 @@ def clean_active_clients():
 
 
 # -----------------------------------------------------------------------------
-# Static Web Pages (Always available 24/7 on VPS even if Home PC is off)
+# Static Web Pages (Always available on gateway even if ML worker is offline)
 # -----------------------------------------------------------------------------
 
 @app.get("/", response_class=HTMLResponse)
 async def index():
     if not HTML_FILE.exists():
-        raise HTTPException(404, "index.html не найден на VPS")
+        raise HTTPException(404, "index.html не найден на сервере")
     return HTML_FILE.read_text(encoding="utf-8")
 
 
@@ -129,7 +128,7 @@ async def guide_page():
         return MAPTILER_DOCX_HTML.read_text(encoding="utf-8")
     if GUIDE_FILE.exists():
         return GUIDE_FILE.read_text(encoding="utf-8")
-    raise HTTPException(404, "Документ не найден на VPS")
+    raise HTTPException(404, "Документ не найден на сервере")
 
 
 @app.get("/maptiler_guide.docx")
@@ -168,7 +167,7 @@ async def maptiler_guide_pdf():
         )
     if GUIDE_FILE.exists():
         return HTMLResponse(GUIDE_FILE.read_text(encoding="utf-8"))
-    raise HTTPException(404, "Руководство не найдено на VPS")
+    raise HTTPException(404, "Руководство не найдено на сервере")
 
 
 if GUIDE_ASSETS.exists():
@@ -197,20 +196,20 @@ async def favicon_svg():
 
 
 # -----------------------------------------------------------------------------
-# WebSocket Tunnel for Home PC Worker (Reverse Connection bypasses NAT/Gray IP)
+# WebSocket Tunnel for ML Worker (Reverse Connection bypasses NAT/Gray IP)
 # -----------------------------------------------------------------------------
 
 @app.websocket("/ws/worker")
 async def worker_websocket_endpoint(websocket: WebSocket, token: str = ""):
     global ACTIVE_WORKER, ACTIVE_WORKER_INFO
     if token != WORKER_SECRET:
-        LOG.warning("Worker connection rejected: invalid secret token")
+        LOG.warning("Подключение воркера отклонено: неверный токен авторизации")
         await websocket.close(code=1008, reason="Unauthorized")
         return
 
     await websocket.accept()
     worker_ip = websocket.client.host if websocket.client else "unknown"
-    LOG.info(">>> Домашний ML-сервер успешно подключился с IP: %s", worker_ip)
+    LOG.info(">>> ML-воркер подключился (IP: %s)", worker_ip)
 
     async with WORKER_LOCK:
         if ACTIVE_WORKER is not None:
@@ -238,7 +237,7 @@ async def worker_websocket_endpoint(websocket: WebSocket, token: str = ""):
 
             msg_type = msg.get("type")
             if msg_type == "telemetry":
-                # Update cached telemetry received from home PC
+                # Update cached telemetry received from ML worker
                 ACTIVE_WORKER_INFO.update({
                     "gpu_name": msg.get("gpu_name", "NVIDIA GPU"),
                     "gpu_load": msg.get("gpu_load", 0),
@@ -254,9 +253,9 @@ async def worker_websocket_endpoint(websocket: WebSocket, token: str = ""):
                         fut.set_result(msg)
 
     except WebSocketDisconnect:
-        LOG.warning("<<< Домашний ML-сервер отключился (WebSocket closed)")
+        LOG.warning("<<< ML-воркер отключился (WebSocket закрыт)")
     except Exception as exc:
-        LOG.error("Worker connection exception: %s", exc)
+        LOG.error("Ошибка соединения с ML-воркером: %s", exc)
     finally:
         async with WORKER_LOCK:
             if ACTIVE_WORKER == websocket:
@@ -296,8 +295,8 @@ async def system_stats(request: Request, client_id: str | None = None):
     clean_active_clients()
 
     is_online = ACTIVE_WORKER is not None
-    vps_uptime_sec = int(now - VPS_START_TIME)
-    vps_uptime = str(timedelta(seconds=vps_uptime_sec))
+    gateway_uptime_sec = int(now - GATEWAY_START_TIME)
+    gateway_uptime = str(timedelta(seconds=gateway_uptime_sec))
 
     if is_online:
         return {
@@ -306,8 +305,8 @@ async def system_stats(request: Request, client_id: str | None = None):
             "gpu_name": ACTIVE_WORKER_INFO.get("gpu_name", "NVIDIA GPU"),
             "gpu_load": ACTIVE_WORKER_INFO.get("gpu_load", 0),
             "gpu_memory": ACTIVE_WORKER_INFO.get("gpu_memory", "-- / -- MB"),
-            "uptime": ACTIVE_WORKER_INFO.get("uptime", vps_uptime),
-            "vps_uptime": vps_uptime,
+            "uptime": ACTIVE_WORKER_INFO.get("uptime", gateway_uptime),
+            "gateway_uptime": gateway_uptime,
             "users": max(1, len(ACTIVE_CLIENTS)),
             "ping": 0,
             "ip": ip,
@@ -317,11 +316,11 @@ async def system_stats(request: Request, client_id: str | None = None):
         return {
             "worker_online": False,
             "status": "worker_offline",
-            "gpu_name": "Сервер оффлайн",
+            "gpu_name": "ML оффлайн",
             "gpu_load": 0,
             "gpu_memory": "0 / 0 MB",
             "uptime": "--:--:--",
-            "vps_uptime": vps_uptime,
+            "gateway_uptime": gateway_uptime,
             "users": max(1, len(ACTIVE_CLIENTS)),
             "ping": 0,
             "ip": ip,
@@ -334,7 +333,7 @@ async def segment(payload: ViewportRequest):
     if ACTIVE_WORKER is None:
         raise HTTPException(
             503,
-            "ML сервер недоступен: домашний ПК сейчас выключен или не подключен к VPS.",
+            "ML-воркер сейчас не подключён к шлюзу.",
         )
     if payload.zoom < MIN_SCAN_ZOOM:
         raise HTTPException(
@@ -366,10 +365,10 @@ async def segment(payload: ViewportRequest):
         result = await asyncio.wait_for(fut, timeout=60.0)
     except asyncio.TimeoutError:
         PENDING_TASKS.pop(task_id, None)
-        raise HTTPException(504, "Таймаут: домашний ML сервер не ответил за 60 секунд.")
+        raise HTTPException(504, "Таймаут: ML-воркер не ответил за 60 секунд.")
 
     if not result.get("ok"):
-        error_msg = result.get("error", "Ошибка инференса на ML воркере")
+        error_msg = result.get("error", "Ошибка инференса на ML-воркере")
         raise HTTPException(500, error_msg)
 
     mask_b64 = result.get("mask_b64", "")
@@ -381,9 +380,9 @@ async def segment(payload: ViewportRequest):
         content=png_bytes,
         media_type="image/png",
         headers={
-            "X-Infer-Time-Ms": str(infer_ms),
-            "X-Total-Time-Ms": str(total_ms),
-            "X-Worker-Host": ACTIVE_WORKER_INFO.get("worker_ip", "home-pc"),
+            "X-Inference-MS": str(infer_ms),
+            "X-Total-MS": str(total_ms),
+            "X-Worker-Host": ACTIVE_WORKER_INFO.get("worker_ip", "ml-worker"),
         },
     )
 
@@ -406,8 +405,8 @@ async def check_key(payload: CheckKeyRequest):
 @app.get("/tiles/{z}/{x}/{y}.jpg")
 @app.get("/api/tiles/{z}/{x}/{y}.jpg")
 async def proxy_satellite_tile(z: int, x: int, y: int, key: str = ""):
-    """Proxies MapTiler satellite tiles through the VPS in Germany.
-    Allows clients in Russia and regions where api.maptiler.com is restricted to view tiles seamlessly without VPN.
+    """Proxies MapTiler satellite tiles through the gateway server.
+    Allows clients in regions where api.maptiler.com is restricted to view tiles seamlessly.
     """
     token = key.strip()
     if not token or len(token) < 5:
@@ -480,6 +479,6 @@ if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "7861"))
     host = os.getenv("HOST", "0.0.0.0")
-    print(f"=== TesseraMap VPS Gateway running on http://{host}:{port} ===")
-    print(f"=== Waiting for Home PC ML Worker to connect to ws://{host}:{port}/ws/worker ===")
-    uvicorn.run("vps_server:app", host=host, port=port, reload=False)
+    print(f"=== TesseraMap Gateway запущен на http://{host}:{port} ===")
+    print(f"=== Ожидание подключения ML-воркера на ws://{host}:{port}/ws/worker ===")
+    uvicorn.run("gateway_server:app", host=host, port=port, reload=False)

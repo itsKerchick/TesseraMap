@@ -83,6 +83,8 @@ app.add_middleware(
 
 @app.on_event("startup")
 async def startup_event():
+    if MODELS is not None:
+        return
     LOG.info("Инициализация сервера: проверка весов и предзагрузка нейросетей...")
     loop = asyncio.get_running_loop()
     try:
@@ -611,11 +613,13 @@ async def geocode(lat: float, lon: float, zoom: int):
 
 if __name__ == "__main__":
     import uvicorn
+    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "7861"))
     add_log("server", "Запуск сервера TesseraMap", min_zoom=MIN_SCAN_ZOOM)
     print("=" * 60)
-    print("      TesseraMap - Запуск локального сервера")
+    print("      TesseraMap - Запуск автономного сервера")
     print("============================================================")
     print("[1/2] Проверка весов моделей и предзагрузка нейросетей...")
     get_models()
-    print("[2/2] Запуск веб-сервера Uvicorn на http://127.0.0.1:7861 ...")
-    uvicorn.run(app, host="127.0.0.1", port=7861, log_level="info")
+    print(f"[2/2] Запуск веб-сервера Uvicorn на http://{host}:{port} ...")
+    uvicorn.run(app, host=host, port=port, log_level="info")

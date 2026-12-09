@@ -1,7 +1,7 @@
-"""TesseraMap - Home PC GPU ML Worker
-Runs on the home PC with NVIDIA RTX 4060 Ti (CUDA + PyTorch).
-Connects to the VPS in Germany via an OUTGOING WebSocket tunnel.
-No white IP, no port forwarding, and no router configuration required!
+"""TesseraMap - GPU ML Worker
+Runs on a machine with a CUDA GPU (PyTorch + SegFormer + YOLO).
+Connects to the TesseraMap Gateway server via an OUTGOING WebSocket tunnel.
+No public IP, no port forwarding, and no router configuration required.
 """
 from __future__ import annotations
 
@@ -229,19 +229,19 @@ async def handle_segment_request(ws: websockets.WebSocketClientProtocol, data: d
             pass
 
 
-async def worker_loop(vps_url: str, token: str):
-    full_url = f"{vps_url}?token={token}"
+async def worker_loop(gateway_url: str, token: str):
+    full_url = f"{gateway_url}?token={token}"
     while True:
         try:
-            LOG.info("Подключение к VPS Gateway (%s)...", vps_url)
+            LOG.info("Подключение к шлюзу TesseraMap (%s)...", gateway_url)
             async with websockets.connect(
                 full_url,
                 ping_interval=20,
                 ping_timeout=25,
                 max_size=25_000_000,
             ) as ws:
-                LOG.info("=== УСПЕШНО ПОДКЛЮЧЕНО К VPS ===")
-                LOG.info("Домашний сервер готов принимать запросы на сегментацию от пользователей!")
+                LOG.info("=== Успешно подключено к шлюзу TesseraMap ===")
+                LOG.info("ML-воркер готов принимать задачи на сегментацию.")
 
                 broadcaster_task = asyncio.create_task(telemetry_broadcaster(ws))
                 try:
@@ -257,7 +257,7 @@ async def worker_loop(vps_url: str, token: str):
                     broadcaster_task.cancel()
 
         except (websockets.ConnectionClosed, ConnectionRefusedError, OSError) as exc:
-            LOG.warning("Связь с VPS потеряна (%s). Повтор подключения через 3 секунды...", exc)
+            LOG.warning("Связь со шлюзом потеряна (%s). Повтор через 3 секунды...", exc)
         except Exception as exc:
             LOG.error("Непредвиденная ошибка воркера: %s. Повтор через 3 секунды...", exc)
 
@@ -265,30 +265,30 @@ async def worker_loop(vps_url: str, token: str):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="TesseraMap Home PC ML Worker")
+    parser = argparse.ArgumentParser(description="TesseraMap GPU ML Worker")
     parser.add_argument(
-        "--vps",
-        default=os.getenv("VPS_URL", "ws://127.0.0.1:7861/ws/worker"),
-        help="URL WebSocket эндпоинта VPS (например, ws://your-vps-ip:7861/ws/worker или wss://domain.com/ws/worker)",
+        "--gateway",
+        default=os.getenv("GATEWAY_URL", "ws://127.0.0.1:7861/ws/worker"),
+        help="URL WebSocket-эндпоинта шлюза (например, ws://127.0.0.1:7861/ws/worker или wss://your-domain.com/ws/worker)",
     )
     parser.add_argument(
         "--token",
-        default=os.getenv("WORKER_SECRET", "tessera-secret-2026"),
-        help="Секретный токен для авторизации воркера на VPS",
+        default=os.getenv("WORKER_SECRET", "change-me-secret"),
+        help="Секретный токен для авторизации воркера на шлюзе",
     )
     args = parser.parse_args()
 
     print("==================================================")
-    print("      TesseraMap - Home PC GPU ML Worker         ")
+    print("      TesseraMap - GPU ML Worker                  ")
     print(f"      GPU: {GPU_NAME}")
-    print(f"      VPS URL: {args.vps}")
+    print(f"      Gateway URL: {args.gateway}")
     print("==================================================")
 
     # Preload models
     get_models()
 
     try:
-        asyncio.run(worker_loop(args.vps, args.token))
+        asyncio.run(worker_loop(args.gateway, args.token))
     except KeyboardInterrupt:
         print("\nВоркер остановлен пользователем.")
 

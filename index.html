@@ -1494,7 +1494,8 @@
               <input type="text" id="apiKeyInput" placeholder="Вставьте ваш API ключ..." spellcheck="false" autocomplete="off">
             </div>
             <div id="apiKeyError" class="error-label">API не действительный.</div>
-            <a href="maptiler_guide.docx" target="_blank" class="guide-link" id="linkGuide">Что за API ключ от maptiler? Где его взять?</a>
+            <!-- TODO: replace with specific GitHub Issue link -->
+            <a href="https://github.com/itsKerchick/TesseraMap/issues" target="_blank" rel="noopener noreferrer" class="guide-link" id="linkGuide">Что за API ключ от maptiler? Где его взять?</a>
           </div>
 
           <button id="btnConnect" class="btn-red welcome-btn">
@@ -1518,8 +1519,7 @@
 
         <!-- Status Subtext / Comment -->
         <div class="conn-status-comment" id="connStatusComment">
-          Идёт подключение к серверу...
-          Надеемся, что сервер жив
+          Устанавливаем соединение с сервером...
         </div>
 
         <!-- Action Buttons when server is unavailable -->
@@ -1913,25 +1913,25 @@
       if (type === 'connecting') {
         title.textContent = 'Подключение...';
         title.style.color = 'var(--text)';
-        comment.textContent = 'Идёт подключение к серверу...\nНадеемся, что сервер жив';
+        comment.textContent = 'Устанавливаем соединение с сервером...';
       } else if (type === 'connected') {
         title.textContent = 'Подключено!';
         title.style.color = 'var(--success)';
-        comment.textContent = 'ВАМ ПОВЕЗЛО!';
+        comment.textContent = 'Сервер готов к работе.';
       } else if (type === 'server_unavailable') {
-        title.textContent = 'Сервер не доступен :(';
+        title.textContent = 'Сервер недоступен';
         title.style.color = 'var(--danger)';
-        comment.textContent = 'Ну...мда.\nМожете написать мне, тогда я его возможно запущу.';
+        comment.textContent = 'Сервер обработки (ML) сейчас не в сети.\nПопробуйте позже или откройте карту в режиме просмотра.';
         if (actionsBar) actionsBar.classList.remove('hidden');
       } else if (type === 'error') {
-        title.textContent = 'Что то пошло не так 0_0.';
+        title.textContent = 'Ошибка подключения';
         title.style.color = 'var(--danger)';
-        comment.textContent = 'ну и КАК ОНО СЛОМАЛОСЬ?\nОбнови страницу. Если не помогает - кинь логи.';
+        comment.textContent = 'Произошла непредвиденная ошибка.\nОбновите страницу или проверьте логи ниже.';
         if (actionsBar) actionsBar.classList.remove('hidden');
       } else if (type === 'api_expired') {
         title.textContent = 'API протух. Подключение остановлено.';
         title.style.color = 'var(--danger)';
-        comment.textContent = 'Ничего страшного не произошло, щас тебя перебросит на главную. Проверь там api.';
+        comment.textContent = 'Возврат на главный экран — проверьте ваш API ключ MapTiler.';
         countdown.style.display = 'block';
         startRedirectCountdown(5);
       }
@@ -1943,7 +1943,7 @@
     });
 
     $('btnOpenOfflineMap').addEventListener('click', () => {
-      addLog('Пользователь открыл карту в режиме просмотра (ML оффлайн)');
+      addLog('Карта открыта в режиме просмотра (ML-сервер оффлайн)');
       attachSatelliteLayer(currentApiKey);
       $('map').classList.add('map-visible');
       $('gateOverlay').classList.add('hidden');
@@ -1951,10 +1951,10 @@
       $('telemetryIsland').classList.remove('hidden');
       $('mapControlsBar').classList.remove('hidden');
       $('connLostBadge').classList.add('show');
-      $('connLostBadge').querySelector('span:last-child').textContent = 'Сервер оффлайн';
+      $('connLostBadge').querySelector('span:last-child').textContent = 'ML оффлайн';
       isConnected = true;
       isWorkerOnline = false;
-      showToast('Карта открыта (ML сервер оффлайн)');
+      showToast('Карта открыта (режим просмотра, ML оффлайн)');
       if (!telemetryTimer) telemetryTimer = setInterval(pollTelemetry, 3000);
       updateMapStatusPill();
       triggerGeocode();
@@ -2023,7 +2023,7 @@
       if (isExpired) {
         const inp = $('apiKeyInput');
         inp.classList.add('invalid');
-        $('apiKeyError').textContent = 'API протух или недействителен.';
+        $('apiKeyError').textContent = 'API ключ протух или недействителен.';
         $('apiKeyError').classList.add('show');
       }
     }
@@ -2126,7 +2126,7 @@
 
     // Server handshake and map initialization (initiated only after btnConnect)
     async function startServerHandshake() {
-      addLog('Подключение к локальному серверу TesseraMap...');
+      addLog('Подключение к серверу TesseraMap...');
       try {
         recordTraffic(40, 0);
         const res = await fetch('/api/status?client_id=' + clientId);
@@ -2136,15 +2136,15 @@
 
         failCount = 0;
         $('connLostBadge').classList.remove('show');
-
-        addLog(`Сервер подключён: GPU=${data.gpu_name}, Uptime=${data.uptime}`);
         updateTelemetry(data);
 
         if (data.worker_online === false) {
-          addLog('VPS веб-сервер доступен, но домашний ML-сервер сейчас оффлайн.', 'warning');
+          addLog('Сервер обработки (ML) сейчас оффлайн.', 'warning');
           setConnectionStatus('server_unavailable');
           return;
         }
+
+        addLog(`Сервер подключён: GPU=${data.gpu_name}, Uptime=${data.uptime}`);
 
         isWorkerOnline = true;
         // Attach Satellite Tile Layer
@@ -2152,7 +2152,7 @@
 
         // Success state
         setConnectionStatus('connected');
-        addLog('Успешное подключение к спутниковому источнику и серверу!');
+        addLog('Соединение с сервером и источником карт установлено.');
 
         // Start telemetry polling
         if (!telemetryTimer) {
@@ -2186,7 +2186,7 @@
         map.removeLayer(satelliteLayer);
         satelliteLayer = null;
       }
-      // Proxied through our VPS in Germany so it works in Russia and regions without VPN!
+      // Proxied through the backend server so clients avoid CORS and regional restrictions.
       const url = `/tiles/{z}/{x}/{y}.jpg?key=${encodeURIComponent(key)}`;
       satelliteLayer = L.tileLayer(url, {
         tileSize: 512,
@@ -2248,7 +2248,7 @@
         if (s.worker_online === false) {
           isWorkerOnline = false;
           $('connLostBadge').classList.add('show');
-          $('connLostBadge').querySelector('span:last-child').textContent = 'Сервер оффлайн';
+          $('connLostBadge').querySelector('span:last-child').textContent = 'ML оффлайн';
         } else {
           isWorkerOnline = true;
           $('connLostBadge').classList.remove('show');
@@ -2273,7 +2273,7 @@
 
     function updateTelemetry(s) {
       const isOnline = s.worker_online !== false;
-      const gpuRaw = s.gpu_name || (isOnline ? 'NVIDIA GPU' : 'Сервер оффлайн');
+      const gpuRaw = s.gpu_name || (isOnline ? 'NVIDIA GPU' : 'ML оффлайн');
       const gpuShort = gpuRaw.replace('NVIDIA GeForce ', '');
       $('telemGpuName').textContent = gpuShort;
       $('mTelemGpuName').textContent = gpuShort;
@@ -2293,7 +2293,7 @@
       $('mTelemUsers').textContent = usersVal;
       if ($('dTelemUsers')) $('dTelemUsers').textContent = usersVal;
 
-      const uptimeVal = s.uptime || s.vps_uptime || '--:--:--';
+      const uptimeVal = s.uptime || s.gateway_uptime || '--:--:--';
       $('telemUptime').textContent = uptimeVal;
       $('mTelemUptime').textContent = uptimeVal;
       if ($('dTelemUptime')) $('dTelemUptime').textContent = uptimeVal;
@@ -2428,7 +2428,7 @@
 
     $('btnScan').addEventListener('click', () => {
       if (!isWorkerOnline) {
-        showToast('Домашний ML-сервер сейчас оффлайн. Сканирование недоступно.');
+        showToast('Сервер обработки (ML) сейчас оффлайн. Сканирование недоступно.');
         return;
       }
       if (map.getZoom() < MIN_SCAN_ZOOM) {
@@ -2614,7 +2614,8 @@
 
             await storeMaskChunk(c, blob);
             updateMapStatusPill();
-            addLog(`Сектор #${rid} обработан (${res.headers.get('X-Inference-MS')} мс ML)`);
+            const inferMs = res.headers.get('X-Inference-MS') || res.headers.get('X-Infer-Time-Ms') || '?';
+            addLog(`Сектор #${rid} обработан (${inferMs} мс ML)`);
 
           } catch (e) {
             addLog(`Ошибка инференса #${rid}: ${e.message}`, 'error');

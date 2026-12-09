@@ -17,3 +17,10 @@ Thumbs.db
 .vscode/
 .idea/
 ~$*
+
+# Custom DOCX/PDF guide viewer files (kept locally only)
+maptiler_guide.docx
+maptiler_guide.pdf
+maptiler_guide.html
+guide_assets/jszip.min.js
+guide_assets/docx-preview.min.js
