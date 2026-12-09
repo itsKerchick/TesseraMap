@@ -16,7 +16,7 @@
     │         Веб-сервер / Шлюз (Белый IP)         │
     │  Reverse Proxy: Caddy (авто-SSL)             │
     │  Шлюз: /opt/tesseramap/gateway_server.py     │
-    │  • Раздача index.html, guide, favicon        │
+    │  • Раздача index.html и favicon              │
     │  • Проксирование тайлов и проверка ключей    │
     │  • WebSocket Gateway: /ws/worker             │
     └──────────────────────┬───────────────────────┘
@@ -44,13 +44,11 @@
 - `gateway_server.py` — веб-сервер и WebSocket-шлюз
 - `requirements-gateway.txt` — лёгкие зависимости шлюза
 - `index.html` — главное SPA-приложение карты
-- `guide.html` — веб-инструкция по получению ключа
-- `guide_assets/` — изображения для веб-инструкции
 - `favicon.ico`, `favicon.png`, `favicon.svg` — иконки сайта
 
 Пример копирования через `scp`:
 ```bash
-scp -r gateway_server.py requirements-gateway.txt index.html guide.html guide_assets favicon.* USER@YOUR_SERVER_IP:/opt/tesseramap/
+scp -r gateway_server.py requirements-gateway.txt index.html favicon.* USER@YOUR_SERVER_IP:/opt/tesseramap/
 ```
 
 ---
